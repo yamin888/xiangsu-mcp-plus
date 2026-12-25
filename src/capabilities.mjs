@@ -363,6 +363,35 @@ export class CapabilityAtlas {
     };
   }
 
+  // 版本报告口径：把「当前编辑器版本」与「能力快照（缓存）版本」分开报告。
+  //
+  // 背景（像塑 10.0.2 -> 10.1.1 热升级实测）：桌面端升级后，磁盘上只有旧版
+  // capabilities-10.0.2.json，loadSnapshot() 会退回这份旧快照并标记
+  // source='cache_other_version'。旧实现把快照自带的旧版本号填进
+  // editor_version，于是明明跑着 10.1.1，报告却显示 editor_version=10.0.2，
+  // 看起来像「新版编辑器没被识别」，误导排查方向（实际插件/工具都正常）。
+  //
+  // 字段语义：
+  // - editor_version：当前实际运行的编辑器版本（this.editorVersion，
+  //   动态读 dyeh-version.json / exe 文件版本）；读不到时才退回快照版本。
+  // - cache_version：本次实际命中的能力快照属于哪个编辑器版本。
+  //   两者不一致 = 正在用旧版菜单/能力数据，需要刷新快照，
+  //   而不是编辑器不兼容。
+  // - cache_note：仅旧缓存兜底时附带，说明数据来源并给出刷新办法
+  //   （开着任意工程窗口调 editor_capabilities(refresh=true) 或 menu_list()）。
+  versionInfo(snap) {
+    const current = this.editorVersion || null;
+    const cacheVersion = snap?.version || null;
+    return {
+      source: snap.source,
+      editor_version: current || cacheVersion,
+      cache_version: cacheVersion,
+      ...(snap.source === 'cache_other_version'
+        ? { cache_note: `Capability snapshot is from editor ${cacheVersion}; current editor is ${current}. Call editor_capabilities(refresh=true) or menu_list() with a window open to refresh.` }
+        : {}),
+    };
+  }
+
   saveSnapshot(patch) {
     const prev = this.loadSnapshot();
     const next = {
@@ -429,8 +458,8 @@ export class CapabilityAtlas {
     }
 
     return {
-      source: snap.source,
-      editor_version: snap.version || this.editorVersion,
+      // 版本口径统一走 versionInfo()：editor_version=当前编辑器，cache_version=快照版本（见该方法注释）。
+      ...this.versionInfo(snap),
       updated_at: snap.updated_at || null,
       menu_total: menu.length,
       ...(snap.source === 'baseline' ? { note: 'Using bundled baseline taxonomy; open any Xiangsu window and call editor_capabilities(refresh=true) or menu_list() once to cache the full live menu.' } : {}),
@@ -452,8 +481,8 @@ export class CapabilityAtlas {
     const raw = normalize(query);
     if (!raw) {
       return {
-        source: snap.source,
-        editor_version: snap.version || this.editorVersion,
+        // 同 overview：当前编辑器版本与快照版本分开报告，旧缓存不冒充当前版本。
+        ...this.versionInfo(snap),
         total: pool.length,
         items: pool.slice(0, limit).map((e) => ({ ...e, how_to_add: `menu_add(menu_id="${e.menu_id}")` })),
       };
@@ -483,8 +512,8 @@ export class CapabilityAtlas {
     });
 
     return {
-      source: snap.source,
-      editor_version: snap.version || this.editorVersion,
+      // 同 overview：当前编辑器版本与快照版本分开报告，旧缓存不冒充当前版本。
+      ...this.versionInfo(snap),
       query,
       total: scored.length,
       items: scored.slice(0, limit).map(({ item }) => ({
@@ -527,8 +556,8 @@ export class CapabilityAtlas {
       };
     });
     return {
-      source: snap.source,
-      editor_version: snap.version || this.editorVersion,
+      // 同 overview：当前编辑器版本与快照版本分开报告，旧缓存不冒充当前版本。
+      ...this.versionInfo(snap),
       mappings,
     };
   }

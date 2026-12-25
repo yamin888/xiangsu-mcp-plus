@@ -162,3 +162,57 @@ test('CapabilityAtlas detects hot editor upgrades dynamically and refreshes into
   assert.equal(again.items[0].menu_id, 'Mosaic');
   assert.equal(menuCalls, 1);
 });
+
+// 回归测试（10.0.2 -> 10.1.1 热升级）：磁盘上只有旧版能力快照时，
+// overview/search 必须把当前编辑器版本（editor_version=10.1.1）与
+// 快照版本（cache_version=10.0.2）分开报告，并附 cache_note 说明。
+// 旧实现把快照的 10.0.2 填进 editor_version，误报新版编辑器未被识别。
+test('CapabilityAtlas reports current editor version separately from stale cache version', () => {
+  const dir = tmpdir('xs-atlas-stale-report-');
+  let currentVersion = '10.0.2';
+  const atlas = new CapabilityAtlas({ stateDir: dir, readVersion: () => currentVersion });
+  atlas.recordMenu([{ menu_id: 'ScreenTextJS', name: '2D 文字', path: '2DMenu', kind: 'builtin' }]);
+
+  currentVersion = '10.1.1';
+  const overview = atlas.overview();
+  assert.equal(overview.source, 'cache_other_version');
+  assert.equal(overview.editor_version, '10.1.1');
+  assert.equal(overview.cache_version, '10.0.2');
+  assert.match(overview.cache_note, /10\.0\.2/);
+  assert.match(overview.cache_note, /10\.1\.1/);
+
+  const search = atlas.search({ query: '文字' });
+  assert.equal(search.editor_version, '10.1.1');
+  assert.equal(search.cache_version, '10.0.2');
+});
+
+// 回归测试（自动刷新失败可见化）：热升级后缓存过期、自动刷新又失败
+// （模拟工程窗口未加载新版插件，callPlugin 抛 NO_UNIQUE_PLUGIN_INSTANCE）时，
+// editor_capabilities 可以降级返回旧快照，但必须带 refresh_error 说明原因，
+// 且 editor_version 仍报当前版本 10.1.1、cache_version 报 10.0.2。
+// 旧实现静默吞掉刷新失败，旧缓存看起来像正常结果。
+test('editor_capabilities surfaces auto-refresh failures instead of silently serving stale cache', async () => {
+  const dir = tmpdir('xs-atlas-refresh-error-');
+  let currentVersion = '10.0.2';
+  const atlas = new CapabilityAtlas({ stateDir: dir, readVersion: () => currentVersion });
+  atlas.recordMenu([{ menu_id: 'ScreenTextJS', name: '2D 文字', path: '2DMenu', kind: 'builtin' }]);
+  currentVersion = '10.1.1';
+
+  const server = createServer({
+    atlas,
+    frontApp: async () => null,
+    activateApp: async () => {},
+    listInstances: () => [{ pid: 100 }],
+    official: { listTools: async () => [], status: () => ({ connected: false, tools: 0 }) },
+    callPlugin: async () => { throw Error('NO_UNIQUE_PLUGIN_INSTANCE: 0 matches'); },
+  });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: 't-refresh-error', version: '0' });
+  await Promise.all([server.connect(a), client.connect(b)]);
+
+  const overview = JSON.parse((await client.callTool({ name: 'editor_capabilities', arguments: {} })).content[0].text);
+  assert.equal(overview.source, 'cache_other_version');
+  assert.equal(overview.editor_version, '10.1.1');
+  assert.equal(overview.cache_version, '10.0.2');
+  assert.match(overview.refresh_error, /NO_UNIQUE_PLUGIN_INSTANCE/);
+});

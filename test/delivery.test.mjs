@@ -722,8 +722,9 @@ test('task_bind needs a received task from tasks_list and reopens the project wi
       throw Error(`unexpected ${method}`);
     },
   });
-  const unknown = await client.callTool({ name: 'task_bind', arguments: { path: proj, task_id: '22' } });
-  assert.match(unknown.content[0].text, /UNKNOWN_TASK: 22/);
+  // 新会话缓存未命中时先刷新任务列表；刷新后仍没有的任务才报 UNKNOWN_TASK。
+  const unknown = await client.callTool({ name: 'task_bind', arguments: { path: proj, task_id: '99' } });
+  assert.match(unknown.content[0].text, /UNKNOWN_TASK: 99/);
   const list = json(await client.callTool({ name: 'tasks_list', arguments: {} }));
   assert.equal(list.raw, undefined);
   const notReceived = await client.callTool({ name: 'task_bind', arguments: { path: proj, task_id: '11' } });

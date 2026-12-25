@@ -275,7 +275,7 @@ test('compact MCP exposes audio preparation tools and rejects incomplete publica
   const file = path.join(dir, 'own.mp3'); fs.writeFileSync(file, 'owned MCP input');
   const server = createServer({
     flatTools: false, official: { listTools: async () => [], status: () => ({ connected: false }) }, listInstances: () => [{ pid: 22 }, { pid: 11 }],
-    callPlugin: async (method, args, options) => { seen.push({ method, args, options }); if (!METHODS[method]) throw Error('UNKNOWN_RPC'); return s.lib[METHODS[method]](args); },
+    callPlugin: async (method, args, options) => { if (method === 'status') return {}; seen.push({ method, args, options }); if (!METHODS[method]) throw Error('UNKNOWN_RPC'); return s.lib[METHODS[method]](args); },
     validateAudioSourceAsset: args => validateAudioSourceAsset(args, { audioProbe: async file => file.endsWith('wrongcodec.mp3') ? { codec: 'aac', duration_s: 1 } : mp3Meta }),
     saveAudioSourceTask: (data, folder) => saveAudioSourceTask(data, folder, { fetchImpl: async () => new Response('owned generated audio'), audioProbe: async () => mp3Meta }),
   });

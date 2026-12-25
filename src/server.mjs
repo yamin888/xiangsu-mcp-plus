@@ -509,7 +509,13 @@ export function createServer(deps = {}) {
     if (project_path !== undefined || instance_id !== undefined) return { projectPath: await projects.resolveProjectPath({ project_path, instance_id }) };
     const pids = d.listInstances().map((s) => s.pid).sort((a, b) => a - b);
     if (!pids.length) throw Error('NO_EDITOR_WINDOW: open any project window first (works are served by the XiangsuMcpPlus plugin inside it)');
-    return { pid: pids[0] };
+    // 陈旧实例记录（如提审窗关闭后残留的 pid，进程号可能已被复用）不能直接选：
+    // 逐个探测 status，第一个真活着的插件窗口才算数；全不应答才报错并列出 pid。
+    if (pids.length === 1) return { pid: pids[0] };
+    for (const pid of pids) {
+      try { await d.callPlugin('status', {}, { pid, timeoutMs: 1500 }); return { pid }; } catch { /* 继续试下一个 */ }
+    }
+    throw Error(`NO_PLUGIN_INSTANCE: no live plugin window answered (stale instance records: ${pids.join(', ')}); reopen a project window`);
   };
   const audioSourceCall = async (method, args, timeoutMs = 30000) => {
     const { project_path, instance_id, ...params } = args;
@@ -1503,6 +1509,8 @@ export function createServer(deps = {}) {
       shape: { ...target, task_id: z.string().min(1).describe('A task_id from tasks_list.') },
       run: async (a) => {
         const { project_path, instance_id, task_id } = a;
+        // 新会话缓存为空时先刷新任务列表再取，避免直接 UNKNOWN_TASK。
+        if (!seenTasks.map.has(String(task_id))) await refreshTasks(await homeWindow({ project_path, instance_id }));
         const t = seenTasks.get(task_id);
         if (t.raw.kind !== 'task') throw Error(`TASK_NOT_RECEIVABLE: ${task_id} is not an effect task (kind=${t.raw.kind})`);
         const win = await homeWindow({ project_path, instance_id });
@@ -1522,6 +1530,8 @@ export function createServer(deps = {}) {
         task_id: z.string().min(1).describe('A task_id from tasks_list (bindable=true).'),
       },
       run: async ({ path: projectDir, task_id }) => {
+        // 新会话缓存为空时先刷新任务列表再取，避免直接 UNKNOWN_TASK。
+        if (!seenTasks.map.has(String(task_id))) await refreshTasks(await homeWindow({}));
         let t = seenTasks.get(task_id);
         if (!t.raw.extra) {
           await refreshTasks(await homeWindow({}));
@@ -2412,23 +2422,59 @@ export function createServer(deps = {}) {
         }
         if (ai_query !== undefined || algorithm_id !== undefined || page_token !== undefined) throw Error('INVALID_ARGUMENTS: ai_query, algorithm_id and page_token require ai_profile');
         const snap = d.atlas.loadSnapshot();
-        const shouldRefresh = refresh || (snap.source !== 'cache' && d.listInstances().length > 0);
+        // 是否需要刷新能力快照：非精确版本缓存（baseline / cache_other_version）
+        // 本来就要刷新；本次新增「缓存版本与当前编辑器版本不一致也算过期」——
+        // 热升级（如 10.0.2 -> 10.1.1）后旧快照即使被当作 cache 命中，
+        // 菜单/能力数据仍是旧版的，必须在有工程窗口时自动重拉 menu_list 刷新，
+        // 否则会一直拿旧数据报告，看起来像新版编辑器不被支持。
+        const staleCache = snap.source !== 'cache' || (snap.version && d.atlas.editorVersion && snap.version !== d.atlas.editorVersion);
+        const shouldRefresh = refresh || (staleCache && d.listInstances().length > 0);
+        // 刷新结果收集：refreshError 记录自动刷新整体失败的原因，
+        // refreshWarnings 记录部分刷新失败（如菜单为空、library_nav 失败）。
+        // 两者都会附到返回结果上（refresh_error / refresh_warnings），
+        // 不再静默吞掉——旧实现吞掉失败后，旧缓存会被当作正常结果返回，
+        // 调用方无从知道数据是旧的、为什么没刷新成。
+        let refreshError = null;
+        const refreshWarnings = [];
         if (shouldRefresh) {
           try {
             const win = await homeWindow({ project_path, instance_id });
             const menu = await d.callPlugin('menu_list', { details: false }, win);
             if (Array.isArray(menu?.items)) d.atlas.recordMenu(menu.items);
+            // menu_list 没返回 items 时快照不会更新：记 warning 明示，
+            // 避免调用方以为已经刷新到当前编辑器版本的数据。
+            else refreshWarnings.push('menu_list returned no items; capability cache not refreshed');
             try {
               const nav = await d.callPlugin('library_nav', {}, win);
               if (Array.isArray(nav?.panels)) d.atlas.recordLibraryPanels(nav.panels);
-            } catch (_) {}
+            } catch (e) {
+              // library_nav 只是素材库面板的附带刷新，失败不阻断主流程，
+              // 但要记 warning：旧实现 catch 后直接吞掉，面板数据悄悄变旧。
+              refreshWarnings.push(`library_nav refresh failed: ${e?.message || e}`);
+            }
           } catch (e) {
+            // 显式 refresh=true 时失败直接抛错，让调用方明确知道没刷新成；
+            // 自动刷新失败则降级返回现有快照，但把原因放进 refresh_error。
+            // 典型场景：工程窗口开在插件更新之前、未加载新版插件，
+            // callPlugin 报 NO_UNIQUE_PLUGIN_INSTANCE。旧实现静默吞掉后，
+            // 10.0.2 旧缓存被当作正常结果返回，看起来像 10.1.1 不被支持，
+            // 实际只需重开工程窗口。refresh_error 就是为区分这两种情况。
             if (refresh) throw e;
+            refreshError = String(e?.message || e);
           }
         }
-        if (from_functions?.length) return text(d.atlas.fromFunctions(from_functions));
-        if (query || category) return text(d.atlas.search({ query, category, limit }));
-        return text(d.atlas.overview());
+        // 先拿到能力查询结果，再把刷新状态附上去统一返回：
+        // refresh_error 表示自动刷新失败、当前数据可能来自旧版快照；
+        // refresh_warnings 表示部分数据（菜单/素材库面板）没刷新成。
+        // 两者都不出现时，说明快照是当前版本或本次已成功刷新。
+        const result = from_functions?.length
+          ? d.atlas.fromFunctions(from_functions)
+          : query || category
+            ? d.atlas.search({ query, category, limit })
+            : d.atlas.overview();
+        if (refreshError) result.refresh_error = refreshError;
+        if (refreshWarnings.length) result.refresh_warnings = refreshWarnings;
+        return text(result);
       },
     },
     {
@@ -3389,7 +3435,13 @@ export function createServer(deps = {}) {
     if (unsupportedOwnTools.has(name)) return unknownTool(name);
     const t = own.get(name);
     if (t) {
-      const { args: cleanArgs } = normalizeIntention(args, { isOwn: true });
+      let { args: cleanArgs } = normalizeIntention(args, { isOwn: true });
+      // inspect_many 单数 guid 别名归一化（官方 inspect 参数名，调用方常混用）：
+      // 校验前转成 guids 单元素数组，不改对外 schema 契约；两者不一致时不吞，留给校验报错。
+      if (name === 'inspect_many' && typeof cleanArgs?.guid === 'string' && cleanArgs.guids === undefined) {
+        const { guid, ...rest } = cleanArgs;
+        cleanArgs = { ...rest, guids: [guid] };
+      }
       const parsed = t.schema.safeParse(cleanArgs);
       if (!parsed.success) return invalidArguments(name, parsed.error);
       try {

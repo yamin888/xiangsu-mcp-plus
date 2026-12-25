@@ -403,7 +403,7 @@ async function connect(deps) {
   return client;
 }
 
-test('works tools use the lowest-pid window when no target is given', async () => {
+test('works tools probe windows and use the lowest live pid when no target is given', async () => {
   const seen = [];
   const page = { categories: [{ id: '44668', name: '推荐' }], items: [], raw: [] };
   const client = await connect({
@@ -411,11 +411,12 @@ test('works tools use the lowest-pid window when no target is given', async () =
     callPlugin: async (method, params, opts) => (seen.push({ method, params, opts }), page),
   });
   const first = await client.callTool({ name: 'works_list', arguments: { sort: 'latest' } });
-  assert.deepEqual(seen[0], { method: 'works_list', params: { sort: 'latest' }, opts: { pid: 200 } });
+  assert.deepEqual(seen[0], { method: 'status', params: {}, opts: { pid: 200, timeoutMs: 1500 } });
+  assert.deepEqual(seen[1], { method: 'works_list', params: { sort: 'latest' }, opts: { pid: 200 } });
   assert.deepEqual(JSON.parse(first.content[0].text).categories, page.categories);
   const targeted = await client.callTool({ name: 'works_list', arguments: { project_path: '/proj/X' } });
   assert.equal(targeted.isError, undefined, targeted.content[0].text);
-  assert.deepEqual(seen[1].opts, { projectPath: '/proj/X' });
+  assert.deepEqual(seen[2].opts, { projectPath: '/proj/X' });
   const bad = await client.callTool({ name: 'works_list', arguments: { sort: 'hot' } });
   assert.equal(bad.isError, true);
   const none = await (await connect({ listInstances: () => [], callPlugin: async () => ({}) })).callTool({ name: 'works_list', arguments: {} });

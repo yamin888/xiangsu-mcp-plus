@@ -68,9 +68,15 @@ const methods = {
       const hint = MENU_DENY_HINT[menu_id];
       throw Error(`MENU_ITEM_NOT_ALLOWED: ${menu_id} is a cloud AI generation entry${hint ? `; ${hint}` : ''}`);
     }
-    const entry = this.menuEntries().find((e) => e.menu_id === menu_id);
-    if (!entry) throw Error(`UNKNOWN_MENU_ID: ${menu_id}; call menu_list to find ids`);
-    return entry;
+    const all = this.menuEntries();
+    const entry = all.find((e) => e.menu_id === menu_id);
+    if (entry) return entry;
+    // 显示名回退：调用方常传中文名（如「滤镜」）而非菜单 id（FilterV2）。
+    // 唯一精确命中才解析；多命中报错列候选，避免加错组件。
+    const byName = all.filter((e) => e.name === menu_id || e.path === menu_id);
+    if (byName.length === 1) return byName[0];
+    if (byName.length > 1) throw Error(`AMBIGUOUS_MENU_NAME: ${menu_id} matches ${byName.map((e) => `${e.menu_id} (${e.path})`).join(', ')}; pass menu_id`);
+    throw Error(`UNKNOWN_MENU_ID: ${menu_id}; call menu_list to find ids`);
   },
 
   async menuAdd({ menu_id }) {
@@ -81,19 +87,19 @@ const methods = {
     const before = sceneObjectSet(sceneEditor);
     const beforePaths = new Set(projectResources(project).map((r) => r.assetPath));
     if (entry.kind === 'package') {
-      if (!dyn.downloadTaskMap.has(menu_id)) throw Error(`PACKAGE_NOT_REGISTERED: ${menu_id} has no download task in this editor session`);
-      await dyn.handleDownloadPromise(menu_id);
+      if (!dyn.downloadTaskMap.has(entry.menu_id)) throw Error(`PACKAGE_NOT_REGISTERED: ${entry.menu_id} has no download task in this editor session`);
+      await dyn.handleDownloadPromise(entry.menu_id);
     } else {
-      const config = emc.getConfig(menu_id);
-      if (!config) throw Error(`UNKNOWN_MENU_ID: ${menu_id}`);
+      const config = emc.getConfig(entry.menu_id);
+      if (!config) throw Error(`UNKNOWN_MENU_ID: ${entry.menu_id}`);
       this.mod(M.hierarchy).addEntityIntoHierarchy(config, project, service);
     }
     const added = addedObjectEditors(before, sceneEditor);
-    if (!added.length) throw Error(`MENU_ADD_NO_EFFECT: ${menu_id} did not add scene objects (see editor log)`);
+    if (!added.length) throw Error(`MENU_ADD_NO_EFFECT: ${entry.menu_id} did not add scene objects (see editor log)`);
     const packageFolders = packageRootsAdded(project, beforePaths);
     recordImport(project, added, packageFolders);
     return {
-      menu_id,
+      menu_id: entry.menu_id,
       name: entry.name,
       path: entry.path,
       kind: entry.kind,

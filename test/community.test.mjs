@@ -1313,7 +1313,7 @@ test('community tools use the lowest-pid window; lists hand out refs and details
   };
   const client = await connect({
     listInstances: () => [{ pid: 300 }, { pid: 200 }],
-    callPlugin: async (method, params, opts) => (seen.push({ method, params, opts }), answers[method]),
+    callPlugin: async (method, params, opts) => (method !== 'status' && seen.push({ method, params, opts }), answers[method] ?? {}),
     fetchImage: async () => assert.fail('no image may be fetched'),
   });
   const json = async (name, args) => {

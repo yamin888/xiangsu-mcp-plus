@@ -307,7 +307,7 @@ test('own tools route to the plugin window by project_path or official instance_
   const { client } = await connect({
     official: fakeOfficial(),
     callPlugin: async (method, params, opts) => {
-      seen.push({ method, params, opts });
+      method !== 'status' && seen.push({ method, params, opts });
       if (method === 'library_search') return { query: 'x', items: [{ template_id: '111', title: '芒果脸' }], raw: [{ templateId: '111', title: '芒果脸' }] };
       if (method === 'menu_list') return { total: 0, items: [] };
       return { ok: method };
@@ -668,7 +668,7 @@ test('ai_makeup tool routes account calls to any window, imports to the project,
     official: fakeOfficial(),
     listInstances: () => [{ pid: 30 }, { pid: 20 }],
     callPlugin: async (method, params, opts) => {
-      seen.push({ method, params, opts });
+      if (method !== 'status') seen.push({ method, params, opts }); // status 是选窗探测，不计业务调用
       if (method === 'ai_makeup_import') return { task_id: 't1', layers: [{ part: 'lip', kind: 'face_mask', blend: 1 }, { part: 'pupil', kind: 'eye_color', intensity: 0.35 }] };
       if (method === 'ai_makeup_tasks') return { items: [view], next_cursor: 1, has_more: false };
       return view;

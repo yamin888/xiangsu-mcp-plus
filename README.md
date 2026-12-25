@@ -4,7 +4,7 @@
 
 像塑（Douyin AR）的 macOS / Windows MCP 扩展，让 AI 直接操作编辑器。一个服务包含官方 MCP 工具和扩展能力，支持 Claude Code、Codex、Cursor 等客户端。
 
-**当前适配像塑 10.0.0。非官方项目，仅用于学习和个人制作，禁止抄袭他人作品。**
+**当前适配像塑 10.1.1（Windows 实测：官方 MCP 连接、插件自检、能力缓存刷新、菜单与预览帧；全量工具、AI 管线与正式送审未逐项复验）。非官方项目，仅用于学习和个人制作，禁止抄袭他人作品。**
 
 ## 能做什么
 
@@ -89,4 +89,4 @@ node src/server.mjs
 
 ## English
 
-Unofficial macOS and Windows MCP for Douyin AR, adapted to editor 10.0.0. Install Node.js 24+ first. Both systems use the same npm package, npx command and client configuration; the runtime detects the OS automatically. See the Windows notes for native rename and VFX import limitations. For learning and personal creation only; do not copy or republish other creators’ works.
+Unofficial macOS and Windows MCP for Douyin AR, adapted to editor 10.1.1 (Windows-verified scope; see CHANGELOG). Install Node.js 24+ first. Both systems use the same npm package, npx command and client configuration; the runtime detects the OS automatically. See the Windows notes for native rename and VFX import limitations. For learning and personal creation only; do not copy or republish other creators’ works.

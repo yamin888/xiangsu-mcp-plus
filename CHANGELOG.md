@@ -1,5 +1,11 @@
 # 更新记录
 
+## 未发布（适配像塑 10.1.1）
+
+- Windows 实测像塑 10.1.1：官方 MCP 45 个工具连接成功，插件自动补装到 `Plugins/v10.1.1/Local`，重开工程窗口后 `ext_status` 自检通过，菜单（225 项）与预览帧正常。
+- 修复能力缓存报告口径：热升级后旧缓存不再冒充当前编辑器版本，`editor_capabilities` 同时返回当前 `editor_version`、`cache_version` 与 `cache_note`；自动刷新失败改为返回 `refresh_error`/`refresh_warnings`，不再静默吞掉。
+- 实测范围说明：全量工具、AI 管线、AGame 运行时、正式送审与 Mac 侧未在本轮逐项复验；打包契约基线仍为 Mac 10.0.1 契约。
+
 ## 0.11.2（2026-12-09）
 
 - Windows 端改用前台运行模式：移除 `src/platform/windows.ps1` 与 `WindowsHost` 焦点守护机制，冷启动以 `ProcessWindowStyle::Normal` 前台拉起像塑，插件禁用 Windows 静默压窗（热重载旧窗口时自动还原原始窗口方法），工程开关窗返回值省略 `background` 字段并同步工具提示；macOS 原有最小化后台模式与契约保持不变（#88）。
